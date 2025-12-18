@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Giveaway Random Winner Picker</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #0f172a;
+            color: #e5e7eb;
+            text-align: center;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 {
+            margin: 10px 0 5px;
+            font-size: 26px;
+        }
+        .subtitle {
+            font-size: 14px;
+            color: #9ca3af;
+            margin-bottom: 20px;
+        }
+        .card {
+            max-width: 800px;
+            margin: 0 auto;
+            background: #111827;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+        }
+        .status {
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+        .info {
+            font-size: 13px;
+            color: #9ca3af;
+            margin-bottom: 15px;
+        }
+        .upload-area {
+            margin: 15px 0;
+        }
+        input[type="file"] {
+            margin-top: 8px;
+        }
+        label {
+            font-size: 14px;
+        }
+        select {
+            margin-left: 8px;
+            padding: 4px 8px;
+            border-radius: 6px;
+            border: 1px solid #4b5563;
+            background: #020617;
+            color: #e5e7eb;
+        }
+        button {
+            background: #3b82f6;
+            color: #f9fafb;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            margin-top: 15px;
+        }
+        button:disabled {
+            background: #4b5563;
+            cursor: not-allowed;
+        }
+        button:hover:not(:disabled) {
+            background: #2563eb;
+        }
+        .winner-box {
+            margin-top: 25px;
+            padding: 20px;
+            border-radius: 12px;
+            background: #020617;
+            border: 2px solid #4b5563;
+        }
+        .winner-label {
+            font-size: 14px;
+            letter-spacing: 2px;
+            color: #9ca3af;
+            margin-bottom: 8px;
+        }
+        .winner-name {
+            font-size: 32px;
+            font-weight: bold;
+            color: #22c55e;
+            word-break: break-all;
+            margin-bottom: 12px;
+        }
+        .winner-details {
+            font-size: 13px;
+            text-align: left;
+            max-height: 220px;
+            overflow: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+        th, td {
+            border: 1px solid #374151;
+            padding: 4px 6px;
+        }
+        th {
+            background: #111827;
+        }
+        code {
+            background: #020617;
+            padding: 2px 4px;
+            border-radius: 4px;
+        }
+    </style>
+    <!-- CSV parser library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"
+            integrity="sha512-kP1yS1y4Wtv8kEi4uCKZt+Sdg2wAzkq0UyoTCpaUBEXoH3EcYUFgTLwJkqJ1+jTjq1EQKagZ1V4Q7YjXf4p0Vg=="
+            crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+</head>
+<body>
+    <h1>Giveaway Random Winner Picker</h1>
+    <p class="subtitle">
+        Use this on Instagram Live to draw a fair random winner from your CSV list.
+    </p>
+
+    <div class="card">
+        <div id="status" class="status">Looking for participants.csv in this website...</div>
+
+        <div class="info">
+            Option 1: Put a file called <code>participants.csv</code> in this GitHub repo (same folder as index.html).
+            It will load automatically.<br>
+            Option 2: Upload a CSV from your computer below.
+        </div>
+
+        <div class="upload-area">
+            <label for="csvFile">Upload CSV from your computer (optional):</label><br>
+            <input type="file" id="csvFile" accept=".csv">
+        </div>
+
+        <div id="columnArea" style="display:none; margin-top:10px;">
+            <label for="displayColumn">
+                Column to show as winner name:
+                <select id="displayColumn"></select>
+            </label>
+        </div>
+
+        <button id="pickBtn" disabled>Pick Random Winner</button>
+
+        <div id="winnerBox" class="winner-box" style="display:none;">
+            <div class="winner-label">WINNER</div>
+            <div id="winnerName" class="winner-name"></div>
+            <div id="winnerDetails" class="winner-details"></div>
+        </div>
+    </div>
+
+    <script>
+        let rows = [];
+        let headers = [];
+
+        const statusEl = document.getElementById('status');
+        const fileInput = document.getElementById('csvFile');
+        const pickBtn = document.getElementById('pickBtn');
+        const winnerBox = document.getElementById('winnerBox');
+        const winnerNameEl = document.getElementById('winnerName');
+        const winnerDetailsEl = document.getElementById('winnerDetails');
+        const columnArea = document.getElementById('columnArea');
+        const displayColumnSelect = document.getElementById('displayColumn');
+
+        function setStatus(message) {
+            statusEl.textContent = message;
+        }
+
+        function isRowEmpty(row) {
+            if (row == null) return true;
+            if (typeof row !== 'object') {
+                return String(row).trim() === '';
+            }
+            return !Object.values(row).some(v => v != null && String(v).trim() !== '');
+        }
+
+        function handleParsed(result, sourceLabel, options) {
+            options = options || {};
+            let data = result.data || [];
+            data = data.filter(row => !isRowEmpty(row));
+
+            rows = data;
+            headers = (result.meta && result.meta.fields) ? result.meta.fields.filter(h => h && String(h).trim() !== '') : [];
+
+            if (!headers.length && rows.length) {
+                headers = Object.keys(rows[0]);
+            }
+
+            if (!rows.length) {
+                setStatus('The file has no participant rows.');
+                pickBtn.disabled = true;
+                columnArea.style.display = 'none';
+                winnerBox.style.display = 'none';
+                return;
+            }
+
+            let extra = options.usedHeader === false ? ' (no header row detected)' : '';
+            setStatus('Loaded ' + rows.length + ' participants from ' + sourceLabel + extra + '.');
+
+            setupColumnSelect();
+            pickBtn.disabled = false;
+            winnerBox.style.display = 'none';
+        }
+
+        function setupColumnSelect() {
+            displayColumnSelect.innerHTML = '';
+
+            if (!headers.length) {
+                columnArea.style.display = 'none';
+                return;
+            }
+
+            headers.forEach(h => {
+                const opt = document.createElement('option');
+                opt.value = h;
+                opt.textContent = h;
+                displayColumnSelect.appendChild(opt);
+            });
+
+            const preferred = ['username', 'user', 'name', 'full_name', 'instagram', 'handle'];
+            let chosen = headers[0];
+
+            for (const h of headers) {
+                const lower = h.toLowerCase();
+                if (preferred.includes(lower)) {
+                    chosen = h;
+                    break;
+                }
+            }
+            displayColumnSelect.value = chosen;
+            columnArea.style.display = 'block';
+        }
+
+        function parseCsvText(csvText, sourceLabel) {
+            try {
+                // First, try assuming there is a header row
+                const headerResult = Papa.parse(csvText, {
+                    header: true,
+                    skipEmptyLines: true
+                });
+
+                let useHeader = true;
+                const fields = headerResult.meta.fields || [];
+
+                if (!headerResult.data.length) {
+                    handleParsed(headerResult, sourceLabel, { usedHeader: true });
+                    return;
+                }
+
+                // Heuristic: if there is only one column and its name does not look like a header, treat file as no-header
+                if (fields.length === 1) {
+                    const fieldName = (fields[0] || '').trim().toLowerCase();
+                    const knownHeaders = ['name', 'full_name', 'username', 'user', 'instagram', 'id', 'handle'];
+                    if (!knownHeaders.includes(fieldName)) {
+                        useHeader = false;
+                    }
+                }
+
+                if (useHeader) {
+                    handleParsed(headerResult, sourceLabel, { usedHeader: true });
+                } else {
+                    // Re-parse without header row
+                    const noHeaderResult = Papa.parse(csvText, {
+                        header: false,
+                        skipEmptyLines: true
+                    });
+
+                    const arrayData = noHeaderResult.data || [];
+                    if (!arrayData.length) {
+                        handleParsed({ data: [], meta: { fields: [] } }, sourceLabel, { usedHeader: false });
+                        return;
+                    }
+
+                    let maxCols = 0;
+                    arrayData.forEach(row => {
+                        if (Array.isArray(row) && row.length > maxCols) {
+                            maxCols = row.length;
+                        }
+                    });
+
+                    const generatedFields = [];
+                    for (let i = 0; i < maxCols; i++) {
+                        generatedFields.push(i === 0 ? 'Name' : ('Column ' + (i + 1)));
+                    }
+
+                    const objData = arrayData.map(row => {
+                        const obj = {};
+                        generatedFields.forEach((field, idx) => {
+                            obj[field] = row[idx] != null ? row[idx] : '';
+                        });
+                        return obj;
+                    });
+
+                    const meta = { fields: generatedFields };
+                    handleParsed({ data: objData, meta }, sourceLabel, { usedHeader: false });
+                }
+            } catch (err) {
+                setStatus('Error parsing CSV: ' + err.message);
+                pickBtn.disabled = true;
+            }
+        }
+
+        function tryLoadParticipantsCsv() {
+            fetch('participants.csv', { cache: 'no-store' })
+                .then(res => {
+                    if (!res.ok) {
+                        throw new Error('participants.csv not found');
+                    }
+                    return res.text();
+                })
+                .then(text => {
+                    parseCsvText(text, 'participants.csv');
+                })
+                .catch(() => {
+                    setStatus('No participants.csv found in this website. You can upload a CSV file below.');
+                });
+        }
+
+        fileInput.addEventListener('change', function () {
+            const file = fileInput.files[0];
+            if (!file) return;
+
+            setStatus('Reading file: ' + file.name + ' ...');
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const text = e.target.result;
+                parseCsvText(text, 'uploaded file');
+            };
+            reader.onerror = function () {
+                setStatus('Error reading file.');
+            };
+            reader.readAsText(file);
+        });
+
+        pickBtn.addEventListener('click', function () {
+            if (!rows.length) return;
+
+            const randomIndex = Math.floor(Math.random() * rows.length);
+            const winner = rows[randomIndex];
+
+            const selectedCol = displayColumnSelect.value || headers[0] || '';
+            let displayName = '';
+
+            if (selectedCol && winner && winner[selectedCol] != null && String(winner[selectedCol]).trim() !== '') {
+                displayName = winner[selectedCol];
+            } else {
+                displayName = JSON.stringify(winner);
+            }
+
+            winnerNameEl.textContent = displayName;
+
+            // Build a table with full row data for transparency
+            winnerDetailsEl.innerHTML = '';
+            if (headers.length) {
+                const table = document.createElement('table');
+                const thead = document.createElement('thead');
+                const tbody = document.createElement('tbody');
+
+                const headerRow = document.createElement('tr');
+                headers.forEach(h => {
+                    const th = document.createElement('th');
+                    th.textContent = h;
+                    headerRow.appendChild(th);
+                });
+                thead.appendChild(headerRow);
+
+                const dataRow = document.createElement('tr');
+                headers.forEach(h => {
+                    const td = document.createElement('td');
+                    td.textContent = winner[h] != null ? winner[h] : '';
+                    dataRow.appendChild(td);
+                });
+                tbody.appendChild(dataRow);
+
+                table.appendChild(thead);
+                table.appendChild(tbody);
+                winnerDetailsEl.appendChild(table);
+            } else {
+                winnerDetailsEl.textContent = 'No extra details available for this winner.';
+            }
+
+            winnerBox.style.display = 'block';
+        });
+
+        document.addEventListener('DOMContentLoaded', function () {
+            tryLoadParticipantsCsv();
+        });
+    </script>
+</body>
+</html>
